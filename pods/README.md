@@ -1,74 +1,99 @@
-# Kubernetes Pods - Init Containers Demo
+# Kubernetes Pods - Container Patterns Demo
 
-This directory contains a manifest demonstrating how Kubernetes **Init Containers** work using the [init-container.yml](init-container.yml) file.
+This directory contains manifests demonstrating advanced Kubernetes Pod container patterns, specifically **Init Containers** and **Sidecar Containers**.
 
-## About Init Containers
+---
 
-**Init Containers** are specialized containers that run to completion before the main application containers in a Pod start. They are commonly used to perform setup tasks, such as:
-- Waiting for external dependencies or services (e.g., database, API) to become ready.
-- Performing database migrations or configurations.
-- Downloading required files, assets, or secrets.
-- Setting up specific system settings or file permissions.
+## 1. Init Containers Demo
+
+### About Init Containers
+**Init Containers** are specialized containers that run to completion before the main application containers in a Pod start. They are commonly used to perform setup tasks, such as waiting for dependencies, performing migrations, or downloading configurations.
 
 ### Key Behaviors:
-1. **Sequential Execution**: If multiple init containers are defined, they run one after another in the order they are specified in the manifest.
-2. **Pre-requisite for App Containers**: App containers only start after all init containers have successfully exited with a `0` status code.
-3. **Restart on Failure**: If an init container fails (non-zero exit code), Kubernetes restarts the Pod repeatedly until the init container succeeds (unless `restartPolicy` is set to `Never`).
+- **Sequential Execution**: If multiple init containers are defined, they run sequentially in the specified order.
+- **Pre-requisite for App Containers**: The main app containers only start after all init containers have successfully exited with a `0` status code.
+- **Restart on Failure**: If an init container fails, Kubernetes restarts the Pod repeatedly until it succeeds (unless `restartPolicy` is set to `Never`).
 
-### Demo Setup in this Folder
-In [init-container.yml](init-container.yml):
+### Configuration
+In [init-container.yml](file:///home/saad/Desktop/k8s/pods/init-container.yml):
 - **Init Container (`init-container`)**: Runs `busybox` and sleeps for 10 seconds to simulate setup work.
-- **Main Container (`main-container`)**: Runs `busybox` and outputs a message. It will not start until `init-container` completes its 10-second sleep.
+- **Main Container (`main-container`)**: Runs `busybox` and outputs a message. It starts only after the init container completes successfully.
 
-## Step-by-Step Guide
+### How to Run and Verify
 
-### 1. Deploy the Pod
-Apply the manifest to your Kubernetes cluster:
-```bash
-kubectl apply -f init-container.yml
-```
+1. **Deploy the Pod:**
+   ```bash
+   kubectl apply -f init-container.yml
+   ```
 
-### 2. Verify the Pod Status
-List the pods to see the startup progress. You should see the status transition from `Init:0/1` to `PodInitializing` and finally to `Completed` (or `Running` depending on the container commands):
-```bash
-kubectl get pods
-```
+2. **Verify Pod Status:**
+   You should see the status transition from `Init:0/1` to `PodInitializing` and finally to `Completed`:
+   ```bash
+   kubectl get pods
+   ```
 
----
-
-### 3. Modifying and Re-applying (Immutability Error)
-If you edit [init-container.yml](init-container.yml) (for example, to change the sleep duration or command) and try to run:
-```bash
-kubectl apply -f init-container.yml
-```
-You will receive an error similar to:
-> `Error from server (Invalid): ... field is immutable`
-
-**Why?** Most fields in a Pod specification (except for `spec.containers[*].image` and a few others) are immutable once the pod is created.
-
-#### Solution: Recreate the Pod
-To apply changes, delete the existing pod first and then apply the updated file:
-```bash
-kubectl delete -f init-container.yml
-kubectl apply -f init-container.yml
-```
+3. **Check Logs:**
+   - For the init container:
+     ```bash
+     kubectl logs init-test -c init-container
+     ```
+   - For the main container:
+     ```bash
+     kubectl logs init-test -c main-container
+     ```
 
 ---
 
-### 4. Viewing Logs for Multi-Container Pods
-Since this pod contains both an **init container** and a **main container**, viewing logs requires specifying the container name using the `-c` flag.
+## 2. Sidecar Containers Demo
 
-* **To view logs for the init container:**
-  ```bash
-  kubectl logs init-test -c init-container
-  ```
+### About Sidecar Containers
+A **Sidecar Container** is a utility container that runs alongside the main application container within the same Pod. They share the same lifecycle, network namespace, and can share storage volumes. Common use cases include:
+- Shipping/collecting logs (e.g., Fluentd, Logstash).
+- Proxying network traffic (e.g., Envoy, Service Mesh sidecars).
+- Syncing configuration files or secrets.
+- Monitoring and exporting metrics.
 
-* **To view logs for the main container:**
-  ```bash
-  kubectl logs init-test -c main-container
-  ```
+### Configuration
+In [sidecar-container.yml](file:///home/saad/Desktop/k8s/pods/sidecar-container.yml):
+- **Shared Volume (`shared-logs`)**: An `emptyDir` volume mounted by both containers.
+- **Main Container (`main-container`)**: Runs `busybox` and appends a message (`'hello dosto'`) to `/var/log/app.log` every 5 seconds.
+- **Sidecar Container (`sidecar-container`)**: Runs `busybox` and tails the log file (`tail -f /var/log/app.log`) in real-time.
 
-* **To view logs for all containers at once:**
-  ```bash
-  kubectl logs init-test --all-containers
-  ```
+### How to Run and Verify
+
+1. **Deploy the Pod:**
+   ```bash
+   kubectl apply -f sidecar-container.yml
+   ```
+
+2. **Verify Pod Status:**
+   Since both containers run indefinitely, the Pod should remain in the `Running` state:
+   ```bash
+   kubectl get pods
+   ```
+
+3. **Check Logs:**
+   View the logs of the sidecar container to see the messages produced by the main container:
+   ```bash
+   kubectl logs sidecar-test -c sidecar-container
+   ```
+
+---
+
+## General Kubernetes Pod Management
+
+> [!IMPORTANT]
+> **Pod Immutability**
+> Most fields in a Pod specification (except for `spec.containers[*].image` and a few others) are immutable once the pod is created. If you modify [init-container.yml](file:///home/saad/Desktop/k8s/pods/init-container.yml) or [sidecar-container.yml](file:///home/saad/Desktop/k8s/pods/sidecar-container.yml) and try to `kubectl apply` them again, you will get an immutability error.
+> 
+> **Solution:** Recreate the Pod by deleting and re-applying:
+> ```bash
+> kubectl delete -f <filename>.yml
+> kubectl apply -f <filename>.yml
+> ```
+
+### Multi-Container Log Options
+Since these pods contain multiple containers, you can view logs for all containers at once using:
+```bash
+kubectl logs <pod-name> --all-containers
+```
